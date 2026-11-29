@@ -668,6 +668,46 @@ class TestLanguageRemapping:
         assert forwarded_metadata.language == "zh-TW"
 
 
+class TestAudioProcessing:
+    """The pipeline and satellites read audio preferences from the corrector."""
+
+    def test_reports_the_wrapped_entity_preferences(self, mock_hass):
+        """Preferences such as raw audio (no gain, no noise reduction) pass through."""
+        wrapped = _make_wrapped_entity(supported_languages=["de-DE"])
+        raw_audio = MagicMock(name="raw_audio_processing")
+        wrapped.async_get_audio_processing.return_value = raw_audio
+        entity = CorrectedSTTEntity(mock_hass, _make_config_entry())
+
+        with patch.object(entity, "_get_wrapped_entity", return_value=wrapped):
+            result = entity.async_get_audio_processing(MagicMock(language="de-DE"))
+
+        assert result is raw_audio
+
+    def test_asks_the_wrapped_entity_in_the_language_it_will_receive(self, mock_hass):
+        """An engine choosing preferences by language must see the mapped one."""
+        entry = _make_config_entry(
+            options={"language_config": {"mandarin": {"zh-tw": {"stt_language": "zh"}}}}
+        )
+        wrapped = _make_wrapped_entity(supported_languages=["zh"])
+        entity = CorrectedSTTEntity(mock_hass, entry)
+
+        with patch.object(entity, "_get_wrapped_entity", return_value=wrapped):
+            entity.async_get_audio_processing(MagicMock(language="zh-TW"))
+
+        asked = wrapped.async_get_audio_processing.call_args[0][0]
+        assert asked.language == "zh"
+
+    def test_falls_back_to_defaults_when_wrapped_unavailable(self, mock_hass):
+        from homeassistant.components.stt import DEFAULT_AUDIO_PROCESSING
+
+        entity = CorrectedSTTEntity(mock_hass, _make_config_entry())
+
+        with patch.object(entity, "_get_wrapped_entity", return_value=None):
+            result = entity.async_get_audio_processing(MagicMock(language="en-US"))
+
+        assert result is DEFAULT_AUDIO_PROCESSING
+
+
 class TestCaptureDeviceRelay:
     """Chain-head introspection + ContextVar relay (capture.py)."""
 

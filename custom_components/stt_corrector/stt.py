@@ -9,6 +9,8 @@ from collections.abc import AsyncIterable, Callable
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.stt import (
+    DEFAULT_AUDIO_PROCESSING,
+    SpeechAudioProcessing,
     SpeechMetadata,
     SpeechResult,
     SpeechResultState,
@@ -193,6 +195,36 @@ class CorrectedSTTEntity(SpeechToTextEntity):
         wrapped = self._get_wrapped_entity()
         return wrapped.supported_channels if wrapped else []
 
+    @callback
+    def async_get_audio_processing(
+        self, metadata: SpeechMetadata
+    ) -> SpeechAudioProcessing:
+        """Return the wrapped entity's audio preferences for this request."""
+        wrapped = self._get_wrapped_entity()
+        if wrapped is None:
+            return DEFAULT_AUDIO_PROCESSING
+        return wrapped.async_get_audio_processing(
+            self._forwarded_metadata(metadata, wrapped)
+        )
+
+    def _forwarded_metadata(
+        self, metadata: SpeechMetadata, wrapped: SpeechToTextEntity
+    ) -> SpeechMetadata:
+        """Return ``metadata`` in the language the wrapped entity receives."""
+        mapped_lang = self._get_mapped_stt_language(
+            metadata.language, wrapped.supported_languages
+        )
+        if mapped_lang is None:
+            return metadata
+        return SpeechMetadata(
+            language=mapped_lang,
+            format=metadata.format,
+            codec=metadata.codec,
+            bit_rate=metadata.bit_rate,
+            sample_rate=metadata.sample_rate,
+            channel=metadata.channel,
+        )
+
     def _get_wrapped_entity(self) -> SpeechToTextEntity | None:
         from homeassistant.helpers import entity_registry as er
 
@@ -341,23 +373,9 @@ class CorrectedSTTEntity(SpeechToTextEntity):
                 yield chunk
             audio_ended_at = time.monotonic()
 
-        # Remap language if locale has an stt_language mapping
-        mapped_lang = self._get_mapped_stt_language(
-            metadata.language, wrapped.supported_languages
+        result = await wrapped.async_process_audio_stream(
+            self._forwarded_metadata(metadata, wrapped), relay()
         )
-        if mapped_lang is not None:
-            forwarded_metadata = SpeechMetadata(
-                language=mapped_lang,
-                format=metadata.format,
-                codec=metadata.codec,
-                bit_rate=metadata.bit_rate,
-                sample_rate=metadata.sample_rate,
-                channel=metadata.channel,
-            )
-        else:
-            forwarded_metadata = metadata
-
-        result = await wrapped.async_process_audio_stream(forwarded_metadata, relay())
 
         if result.result == SpeechResultState.SUCCESS and result.text:
             locale = self._canonical_locale(metadata.language)

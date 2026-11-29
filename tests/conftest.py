@@ -173,6 +173,8 @@ _ha_components_stt.AudioChannels = MagicMock()
 _ha_components_stt.AudioChannels.CHANNEL_MONO = 1
 _ha_components_stt.SpeechMetadata = MagicMock
 _ha_components_stt.SpeechResult = MagicMock
+_ha_components_stt.SpeechAudioProcessing = MagicMock
+_ha_components_stt.DEFAULT_AUDIO_PROCESSING = MagicMock(name="DEFAULT_AUDIO_PROCESSING")
 _ha_components_stt.SpeechResultState = MagicMock()
 _ha_components_stt.SpeechResultState.SUCCESS = "success"
 _ha_components_stt.SpeechResultState.ERROR = "error"
