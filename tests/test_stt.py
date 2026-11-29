@@ -198,6 +198,62 @@ class TestCorrectedSTTEntityProxy:
         ]
 
     @pytest.mark.asyncio
+    async def test_processing_time_excludes_speech_when_engine_stops_early(
+        self, mock_hass
+    ):
+        """An engine that finds the end of speech itself stops reading the stream.
+
+        The stream then never ends, so the time must run from the last chunk
+        the engine read, not from the start of the utterance.
+        """
+        sensor = MagicMock()
+        entry = _make_config_entry()
+        entry.runtime_data.sensors = [sensor]
+        wrapped = _make_wrapped_entity(text="ok")
+        entity = CorrectedSTTEntity(mock_hass, entry)
+        clock = [0.0]
+
+        async def speech():
+            while True:
+                yield b"chunk"
+                clock[0] += 1.5  # the speaker keeps talking
+
+        async def engine(metadata, stream):
+            read = 0
+            async for _ in stream:
+                read += 1
+                if read == 3:
+                    break  # end of speech found 3 s into the utterance
+            clock[0] += 0.1  # inference
+            result = MagicMock()
+            result.result = "success"
+            result.text = "ok"
+            return result
+
+        wrapped.async_process_audio_stream = engine
+        entity._corrector = MagicMock()
+        entity._corrector.correct.return_value = MagicMock(
+            corrected="ok", original="ok", changes=[], candidates=[]
+        )
+
+        with (
+            patch.object(entity, "_get_wrapped_entity", return_value=wrapped),
+            patch.object(entity, "_phrase_builder") as mock_pb,
+            patch(
+                "custom_components.stt_corrector.stt.time.monotonic",
+                side_effect=lambda: clock[0],
+            ),
+        ):
+            mock_pb.build = AsyncMock(return_value=[])
+            clock[0] = 0.0
+            await entity.async_process_audio_stream(
+                MagicMock(language="en-US"), speech()
+            )
+
+        stats = sensor.handle_transcription.call_args[0][0]
+        assert stats.processing_time_ms == pytest.approx(100)
+
+    @pytest.mark.asyncio
     async def test_pushes_stats_to_sensors(self, mock_hass):
         entry = _make_config_entry()
         wrapped = _make_wrapped_entity(text="hello")

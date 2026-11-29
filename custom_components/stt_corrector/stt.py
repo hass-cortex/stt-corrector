@@ -365,13 +365,16 @@ class CorrectedSTTEntity(SpeechToTextEntity):
         # introspection (capture.py) — that comes from the new frame, not from
         # buffering.
         started_at = time.monotonic()
-        audio_ended_at: float | None = None
+        last_audio_at: float | None = None
 
+        # Engines that detect the end of speech themselves stop reading
+        # mid-stream, so the last chunk read stands in for the end of speech.
         async def relay() -> AsyncIterable[bytes]:
-            nonlocal audio_ended_at
+            nonlocal last_audio_at
             async for chunk in stream:
+                last_audio_at = time.monotonic()
                 yield chunk
-            audio_ended_at = time.monotonic()
+            last_audio_at = time.monotonic()
 
         result = await wrapped.async_process_audio_stream(
             self._forwarded_metadata(metadata, wrapped), relay()
@@ -398,9 +401,8 @@ class CorrectedSTTEntity(SpeechToTextEntity):
                 if _LOGGER.isEnabledFor(logging.DEBUG)
                 else self._corrector.correct(result.text)
             )
-            # Measured from end-of-speech, as before the relay went lazy; falls
-            # back to invocation start if the wrapped entity stopped early.
-            since = audio_ended_at if audio_ended_at is not None else started_at
+            # Measured from the end of speech; from the start if no audio came.
+            since = last_audio_at if last_audio_at is not None else started_at
             elapsed_ms = (time.monotonic() - since) * 1000
             self._log_correction_result(correction, cfg)
 
